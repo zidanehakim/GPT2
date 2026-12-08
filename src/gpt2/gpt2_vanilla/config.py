@@ -8,3 +8,4 @@ class GPT2Config:
     embedding_dim: int = 768
     num_head: int = 12
     num_layer: int = 12
+    dropout_prob: float = 0.1
