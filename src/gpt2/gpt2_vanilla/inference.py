@@ -1,41 +1,37 @@
 import tiktoken
 import torch
-from gpt2.gpt2_vanilla.config import GPT2Config
-from gpt2.util.tokenizer import pad_idxs
-from gpt2.gpt2_vanilla.model import GPT2Model
 
-PROMPT_SIZE = 2
+from gpt2.gpt2_vanilla.config import GPT2Config
+from gpt2.gpt2_vanilla.model import GPT2Model
+from gpt2.util.tokenizer import pad_idxs
+
+BATCH_SIZE = 1
 TEMPERATURE = 0.8
 TOP_K = 45
+MAX_NEW_TOKENS = 1000
+
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+dtype = (
+    torch.bfloat16
+    if device.type == "cuda" and torch.cuda.is_bf16_supported()
+    else torch.float32
+)
+print(f"Device: {device}")
+print(f"Dtype: {dtype}")
 
 
-def ctx_window_to_tensor_phase(
-    tokenizer: tiktoken.Encoding, ctx_windows: list[list[str]]
+def histories_to_tensor_phase(
+    tokenizer: tiktoken.Encoding, histories: list[list[int]]
 ) -> torch.Tensor:
-    idxs_batches = tokenizer.encode_batch(ctx_windows)
-    padded_idxs_batches = pad_idxs(
-        idxs_batches, tokenizer.eot_token, GPT2Config.ctx_length
-    )
-    print(f"Tokenized prompts: {padded_idxs_batches}")
-
-    tensor_idxs_batches = torch.tensor(padded_idxs_batches)
-    print(f"Tensor prompts shape: {tensor_idxs_batches.shape}")
-
-    return tensor_idxs_batches
+    padded_idxs_batches = pad_idxs(idxs_batches=histories, pad_idx=tokenizer.eot_token)
+    return torch.tensor(padded_idxs_batches, dtype=torch.long, device=device)
 
 
-def tensor_to_logits_phase(
-    model: GPT2Model, tensor_idxs_batches: torch.Tensor
-) -> torch.Tensor:
-    logits_batches = model(tensor_idxs_batches)
-    print(f"Logits shape: {logits_batches.shape}")
-
-    return logits_batches
+def tensor_to_logits_phase(model: GPT2Model, ctx_windows: torch.Tensor) -> torch.Tensor:
+    return model(ctx_windows)
 
 
-def logits_to_next_token_idx_phase(
-    tokenizer: tiktoken.Encoding, logits_batches: torch.Tensor
-):
+def logits_to_next_token_idx_phase(logits_batches: torch.Tensor) -> torch.Tensor:
     next_token_logits_batches = logits_batches[:, -1, :]
 
     # Temperature scaling
@@ -53,45 +49,89 @@ def logits_to_next_token_idx_phase(
     next_token_probs_batches = torch.softmax(
         masked_scaled_next_token_logits_batches, dim=-1
     )
-    next_token_idx_batches = torch.argmax(
-        next_token_probs_batches, dim=-1, keepdim=True
-    )
-    print(f"Next token indexes: {next_token_idx_batches}")
-
-    return next_token_idx_batches
+    return torch.multinomial(next_token_probs_batches, num_samples=1)
 
 
+# Static batching
 if __name__ == "__main__":
-    ctx_windows = [[] * PROMPT_SIZE]
+    cfg = GPT2Config()
+    model = GPT2Model(cfg).to(device, dtype=dtype)
+    model.eval()
 
-    while True:
-        prompt = input("Prompt: ")
+    tokenizer = tiktoken.get_encoding("gpt2")
 
-        my_ctx_window = ctx_windows[-1]
-        my_ctx_window += prompt
-        my_ctx_window = my_ctx_window[-GPT2Config.ctx_length:]
+    histories: list[list[int]] = [[] for _ in range(BATCH_SIZE)]
 
-        response_start_idx = len(my_ctx_window)
+    max_new_tokens_count = 0
 
-        while True:
-            tokenizer = tiktoken.get_encoding("gpt2")
-            model = GPT2Model(GPT2Config)
+    with torch.no_grad():
+        while max_new_tokens_count < MAX_NEW_TOKENS:
+            my_prompt = input("Prompt: ")
+            others_prompt = [f"Dummy prompt {i}" for i in range(BATCH_SIZE - 1)]
+            prompts = [my_prompt, *others_prompt]
 
-            tensor_idxs_batches = ctx_window_to_tensor_phase(
-                tokenizer=tokenizer, ctx_window_batches=ctx_windows
-            )
-            logits_batches = tensor_to_logits_phase(
-                model=model, tensor_idxs_batches=tensor_idxs_batches
-            )
-            next_token_idx_batches = logits_to_next_token_idx_phase(
-                tokenizer=tokenizer, logits_batches=logits_batches
-            )
+            for history, prompt_idxs in zip(histories, tokenizer.encode_batch(prompts)):
+                history.extend(prompt_idxs)
 
-            ctx_windows = [idxs[-ctx_length:] for next_token in next_token_batches]
+            ctx_windows = histories_to_tensor_phase(
+                tokenizer=tokenizer, histories=histories
+            )[:, -cfg.ctx_length :]
 
-            my_next_token = next_token_batches[-1]
-            my_ctx_window += 
+            start_response_idx = ctx_windows.shape[1]
+            end_response_idxs = [-1] * BATCH_SIZE
 
+            while True:
+                logits_batches = tensor_to_logits_phase(
+                    model=model, ctx_windows=ctx_windows[:, -cfg.ctx_length :]
+                )
+                next_token_idx_batches = logits_to_next_token_idx_phase(
+                    logits_batches=logits_batches
+                )
+                ended_mask = torch.tensor(
+                    [[idx != -1] for idx in end_response_idxs],
+                    dtype=torch.bool,
+                    device=device,
+                )
+                masked_next_token_idx_batches = torch.where(
+                    ended_mask,
+                    torch.full_like(next_token_idx_batches, tokenizer.eot_token),
+                    next_token_idx_batches,
+                )
 
-            if my_next_token == tokenizer.eot_token:
-                print(f"Response: {}")
+                max_new_tokens_count += 1
+
+                ctx_windows = torch.cat(
+                    (ctx_windows, masked_next_token_idx_batches), dim=-1
+                )
+                next_tokens = masked_next_token_idx_batches[:, -1]
+                for i, next_token in enumerate(next_tokens):
+                    if (
+                        next_token < tokenizer.eot_token // 100
+                        and end_response_idxs[i] == -1
+                    ):
+                        end_response_idxs[i] = len(ctx_windows[i])
+
+                my_ctx_window = ctx_windows[0]
+
+                if (
+                    all(idx != -1 for idx in end_response_idxs)
+                    or max_new_tokens_count >= MAX_NEW_TOKENS
+                ):
+                    for i, history in enumerate(histories):
+                        end_response_idx = (
+                            end_response_idxs[i] if end_response_idxs[i] != -1 else None
+                        )
+                        history.extend(
+                            ctx_windows[i, start_response_idx:end_response_idx].tolist()
+                        )
+
+                    my_end_response_idx = (
+                        end_response_idxs[0] - 1 if end_response_idxs[0] != -1 else None
+                    )
+                    response = tokenizer.decode(
+                        my_ctx_window[start_response_idx:my_end_response_idx].tolist()
+                    )
+                    print(f"Response: {response}\n")
+                    break
+
+    print("\nOut of token, session ended.")

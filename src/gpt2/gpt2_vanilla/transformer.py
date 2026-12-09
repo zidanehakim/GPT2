@@ -1,10 +1,11 @@
 import torch
+from torch import nn
+
 from gpt2.blocks.attention import MaskedMultiHeadAttention
 from gpt2.blocks.dropout import Dropout
 from gpt2.blocks.feed_forward import FeedForward
 from gpt2.blocks.layer_normalization import LayerNormalization
 from gpt2.gpt2_vanilla.config import GPT2Config
-from torch import nn
 
 
 class GPT2Transformer(nn.Module):
