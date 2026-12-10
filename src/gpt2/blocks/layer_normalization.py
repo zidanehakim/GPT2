@@ -10,4 +10,5 @@ class LayerNormalization(nn.Module):
     def forward(self, tensor: torch.Tensor):
         mean = tensor.mean(-1, keepdim=True)
         std = tensor.std(-1, keepdim=True)
+
         return (tensor - mean) / (std + self.eps)

@@ -1,14 +1,14 @@
 import tiktoken
 import torch
-
 from gpt2.gpt2_vanilla.config import GPT2Config
 from gpt2.gpt2_vanilla.model import GPT2Model
 from gpt2.util.tokenizer import pad_idxs
 
-BATCH_SIZE = 1
+BATCH_SIZE = 2
 TEMPERATURE = 0.8
 TOP_K = 45
-MAX_NEW_TOKENS = 1000
+MAX_TOKENS = 10000
+MAX_RESPONSE_TOKENS = 50
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 dtype = (
@@ -17,7 +17,7 @@ dtype = (
     else torch.float32
 )
 print(f"Device: {device}")
-print(f"Dtype: {dtype}")
+print(f"Dtype: {dtype}\n")
 
 
 def histories_to_tensor_phase(
@@ -53,6 +53,7 @@ def logits_to_next_token_idx_phase(logits_batches: torch.Tensor) -> torch.Tensor
 
 
 # Static batching
+# Token streaming
 if __name__ == "__main__":
     cfg = GPT2Config()
     model = GPT2Model(cfg).to(device, dtype=dtype)
@@ -62,11 +63,11 @@ if __name__ == "__main__":
 
     histories: list[list[int]] = [[] for _ in range(BATCH_SIZE)]
 
-    max_new_tokens_count = 0
+    max_tokens_count = 0
 
     with torch.no_grad():
-        while max_new_tokens_count < MAX_NEW_TOKENS:
-            my_prompt = input("Prompt: ")
+        while max_tokens_count < MAX_TOKENS:
+            my_prompt = input("Prompt: \n")
             others_prompt = [f"Dummy prompt {i}" for i in range(BATCH_SIZE - 1)]
             prompts = [my_prompt, *others_prompt]
 
@@ -80,6 +81,9 @@ if __name__ == "__main__":
             start_response_idx = ctx_windows.shape[1]
             end_response_idxs = [-1] * BATCH_SIZE
 
+            max_response_tokens_count = 0
+
+            print("\nResponse:\n", end="")
             while True:
                 logits_batches = tensor_to_logits_phase(
                     model=model, ctx_windows=ctx_windows[:, -cfg.ctx_length :]
@@ -98,7 +102,8 @@ if __name__ == "__main__":
                     next_token_idx_batches,
                 )
 
-                max_new_tokens_count += 1
+                max_tokens_count += 1
+                max_response_tokens_count += 1
 
                 ctx_windows = torch.cat(
                     (ctx_windows, masked_next_token_idx_batches), dim=-1
@@ -106,16 +111,26 @@ if __name__ == "__main__":
                 next_tokens = masked_next_token_idx_batches[:, -1]
                 for i, next_token in enumerate(next_tokens):
                     if (
-                        next_token < tokenizer.eot_token // 100
+                        next_token > tokenizer.eot_token // 1.5
                         and end_response_idxs[i] == -1
                     ):
                         end_response_idxs[i] = len(ctx_windows[i])
 
-                my_ctx_window = ctx_windows[0]
+                my_index = 0
+                if end_response_idxs[my_index] == -1:
+                    my_ctx_window = ctx_windows[my_index]
+                    my_next_token = tokenizer.decode([my_ctx_window[-1].item()])
+                    my_next_token = (
+                        my_next_token.lstrip()
+                        if start_response_idx == ctx_windows.shape[1] - 1
+                        else my_next_token
+                    )
+                    print(my_next_token, end="", flush=True)
 
                 if (
                     all(idx != -1 for idx in end_response_idxs)
-                    or max_new_tokens_count >= MAX_NEW_TOKENS
+                    or max_tokens_count >= MAX_TOKENS
+                    or max_response_tokens_count >= MAX_RESPONSE_TOKENS
                 ):
                     for i, history in enumerate(histories):
                         end_response_idx = (
@@ -125,13 +140,7 @@ if __name__ == "__main__":
                             ctx_windows[i, start_response_idx:end_response_idx].tolist()
                         )
 
-                    my_end_response_idx = (
-                        end_response_idxs[0] - 1 if end_response_idxs[0] != -1 else None
-                    )
-                    response = tokenizer.decode(
-                        my_ctx_window[start_response_idx:my_end_response_idx].tolist()
-                    )
-                    print(f"Response: {response}\n")
+                    print("\n\n")
                     break
 
     print("\nOut of token, session ended.")
