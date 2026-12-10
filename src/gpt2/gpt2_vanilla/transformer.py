@@ -1,5 +1,8 @@
 import torch
-from gpt2.blocks.attention import MaskedMultiHeadAttention
+from gpt2.blocks.attention import (
+    MaskedMultiHeadAttention,
+    MaskedMultiHeadAttentionWithRoPE,
+)
 from gpt2.blocks.dropout import Dropout
 from gpt2.blocks.feed_forward import FeedForward
 from gpt2.blocks.layer_normalization import LayerNormalization
@@ -12,8 +15,11 @@ class GPT2Transformer(nn.Module):
         super().__init__()
 
         self.layer_norm_1 = LayerNormalization()
-        self.atts = MaskedMultiHeadAttention(
-            cfg.num_head, cfg.embedding_dim, cfg.dropout_prob
+        # self.atts = MaskedMultiHeadAttention(
+        #     cfg.num_head, cfg.embedding_dim, cfg.dropout_prob
+        # )
+        self.atts = MaskedMultiHeadAttentionWithRoPE(
+            cfg.num_head, cfg.embedding_dim, cfg.dropout_prob, cfg.ctx_length
         )
         self.dropout_1 = Dropout(cfg.dropout_prob)
 
