@@ -44,9 +44,28 @@ class RoPEPosEmbed(nn.Module):
 
 
 class ALiBiPosEmbed(nn.Module):
-    def __init__(self, ctx_length: int, embedding_dim: int):
+    def __init__(self, ctx_length: int, num_head: int):
         super().__init__()
-        self.embedding = nn.Embedding(ctx_length, embedding_dim)
+        # From original ALibi paper, in vizuara heads are assumed 8, thus ratio = 0.5
+        ratio = 2 ** (-8 / num_head)
+        # (num_head), head starts from 1
+        slope = ratio ** torch.arange(1, num_head + 1)
+        pos = torch.arange(ctx_length)
 
-    def forward(self, idxs_batches: torch.Tensor) -> torch.Tensor:
-        return self.embedding(idxs_batches)
+        # Broadcasting or Outer Subtraction for (i-j)
+        # (ctx_length, ctx_length)
+        distance = pos[:, None] - pos[None, :]
+
+        # Broadcasting or Outer Multiplication for slope * distance, cant use outer() since it only accepts 1D
+        # (num_head, ctx_length, ctx_length)
+        penalty = slope[:, None, None] * distance[None, :, :]
+
+        self.register_buffer("penalty", penalty, persistent=False)
+
+    def forward(self, tensor: torch.Tensor) -> torch.Tensor:
+        token_length = tensor.shape[-1]
+        penalty = self.penalty[:, :token_length, :token_length]
+
+        # (batch_size, num_head, token_length, token_length)
+        # (num_head, token_length, token_length)
+        return tensor - penalty
