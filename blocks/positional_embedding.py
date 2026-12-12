@@ -90,6 +90,6 @@ class SinusoidalPosEmbed(nn.Module):
 
         self.register_buffer("pe", pe, persistent=False)
 
-    def forward(self, token_length: int):
+    def forward(self, token_length: int) -> torch.Tensor:
         # (token_length, embedding_dim)
         return self.pe[:token_length]

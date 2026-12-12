@@ -1,8 +1,11 @@
 import tiktoken
 import torch
-from gpt2.gpt2_vanilla.config import GPT2Config
-from gpt2.util.tokenizer import pad_idxs
 from transformers import AutoModelForCausalLM
+
+from gpt2.config import GPT2Config
+from util.tokenizer import pad_idxs
+
+cfg = GPT2Config()
 
 BATCH_SIZE = 2
 TEMPERATURE = 0.8
@@ -16,6 +19,7 @@ dtype = (
     if device.type == "cuda" and torch.cuda.is_bf16_supported()
     else torch.float32
 )
+print("Inference Real Weight")
 print(f"Device: {device}")
 print(f"Dtype: {dtype}")
 
@@ -67,7 +71,7 @@ if __name__ == "__main__":
 
     max_tokens_count = 0
 
-    with torch.no_grad():
+    with torch.inference_mode():
         while max_tokens_count < MAX_TOKENS:
             my_prompt = input("Prompt: \n")
             others_prompt = [f"Dummy prompt {i}" for i in range(BATCH_SIZE - 1)]

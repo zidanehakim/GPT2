@@ -1,6 +1,7 @@
 import torch
 from torch import nn
-from gpt2.blocks.positional_embedding import RoPEPosEmbed, ALiBiPosEmbed
+
+from blocks.positional_embedding import ALiBiPosEmbed, RoPEPosEmbed
 
 
 class MaskedMultiHeadAttention(nn.Module):

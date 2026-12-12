@@ -1,11 +1,12 @@
 import torch
-from gpt2.blocks.dropout import Dropout
-from gpt2.blocks.layer_normalization import LayerNormalization
-from gpt2.blocks.positional_embedding import LearnedAbsolutePosEmbed, SinusoidalPosEmbed
-from gpt2.blocks.token_embedding import LearnedAbsoluteTokenEmbed
-from gpt2.gpt2_vanilla.config import GPT2Config
-from gpt2.gpt2_vanilla.transformer import GPT2Transformer
 from torch import nn
+
+from blocks.dropout import Dropout
+from blocks.layer_normalization import LayerNormalization
+from blocks.positional_embedding import LearnedAbsolutePosEmbed, SinusoidalPosEmbed
+from blocks.token_embedding import LearnedAbsoluteTokenEmbed
+from gpt2.config import GPT2Config
+from gpt2.transformer import GPT2Transformer
 
 
 class GPT2Model(nn.Module):

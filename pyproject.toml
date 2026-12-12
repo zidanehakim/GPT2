@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.15.2"
 dependencies = [
     "accelerate>=1.16.0",
+    "matplotlib>=3.11.2",
     "ruff>=0.17.6",
     "tiktoken>=0.14.0",
     "torch",
@@ -19,8 +20,12 @@ dependencies = [
 gpt2 = "gpt2:main"
 
 [build-system]
-requires = ["uv_build>=0.11.16,<0.12.0"]
-build-backend = "uv_build"
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+# Packages live at the repo root and are imported top-level (e.g. `from blocks.x import ...`).
+[tool.setuptools]
+packages = ["blocks", "datasets", "gpt2", "util"]
 
 [[tool.uv.index]]
 name = "pytorch-cu132"

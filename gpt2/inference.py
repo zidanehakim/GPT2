@@ -1,8 +1,15 @@
+from pathlib import Path
+
 import tiktoken
 import torch
-from gpt2.gpt2_vanilla.config import GPT2Config
-from gpt2.gpt2_vanilla.model import GPT2Model, GPT2ModelWithSinusoidal
-from gpt2.util.tokenizer import pad_idxs
+
+from gpt2.config import GPT2Config
+from gpt2.model import GPT2Model
+from util.tokenizer import pad_idxs
+
+DIR = Path(__file__).resolve().parent
+
+cfg = GPT2Config()
 
 BATCH_SIZE = 2
 TEMPERATURE = 0.8
@@ -16,6 +23,7 @@ dtype = (
     if device.type == "cuda" and torch.cuda.is_bf16_supported()
     else torch.float32
 )
+print("Inference")
 print(f"Device: {device}")
 print(f"Dtype: {dtype}\n")
 
@@ -57,7 +65,11 @@ def logits_to_next_token_idx_phase(logits_batches: torch.Tensor) -> torch.Tensor
 if __name__ == "__main__":
     cfg = GPT2Config()
     model = GPT2Model(cfg).to(device, dtype=dtype)
-    model = GPT2ModelWithSinusoidal(cfg).to(device, dtype=dtype)
+    # model = GPT2ModelWithSinusoidal(cfg).to(device, dtype=dtype)
+    state_dict = torch.load(
+        DIR / "weights" / "best_model.pt", map_location=device, weights_only=True
+    )
+    model.load_state_dict(state_dict=state_dict)
     model.eval()
 
     tokenizer = tiktoken.get_encoding("gpt2")
@@ -66,7 +78,7 @@ if __name__ == "__main__":
 
     max_tokens_count = 0
 
-    with torch.no_grad():
+    with torch.inference_mode():
         while max_tokens_count < MAX_TOKENS:
             my_prompt = input("Prompt: \n")
             others_prompt = [f"Dummy prompt {i}" for i in range(BATCH_SIZE - 1)]
@@ -111,10 +123,7 @@ if __name__ == "__main__":
                 )
                 next_tokens = masked_next_token_idx_batches[:, -1]
                 for i, next_token in enumerate(next_tokens):
-                    if (
-                        next_token > tokenizer.eot_token // 1.5
-                        and end_response_idxs[i] == -1
-                    ):
+                    if next_token == tokenizer.eot_token and end_response_idxs[i] == -1:
                         end_response_idxs[i] = len(ctx_windows[i])
 
                 my_index = 0
