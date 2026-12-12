@@ -7,8 +7,8 @@ class LearnedAbsolutePosEmbed(nn.Module):
         super().__init__()
         self.embedding = nn.Embedding(ctx_length, embedding_dim)
 
-    def forward(self, idxs_batches: torch.Tensor) -> torch.Tensor:
-        return self.embedding(idxs_batches)
+    def forward(self, pos: torch.Tensor) -> torch.Tensor:
+        return self.embedding(pos)
 
 
 class RoPEPosEmbed(nn.Module):
@@ -22,8 +22,8 @@ class RoPEPosEmbed(nn.Module):
         theta = self.base ** (-2 * i / head_dim)
         angle = torch.outer(pos, theta)
 
-        self.register_buffer("cos", angle.cos(), persistent=False)
         self.register_buffer("sin", angle.sin(), persistent=False)
+        self.register_buffer("cos", angle.cos(), persistent=False)
 
     def forward(self, tensor: torch.Tensor) -> torch.Tensor:
         # (batch_size, token_length, num_head, head_dim)
@@ -32,8 +32,8 @@ class RoPEPosEmbed(nn.Module):
 
         token_length = tensor.shape[1]
 
-        cos = self.cos[:token_length].unsqueeze(1)
         sin = self.sin[:token_length].unsqueeze(1)
+        cos = self.cos[:token_length].unsqueeze(1)
 
         rotated_tensor_even = tensor_even * cos - tensor_odd * sin
         rotated_tensor_odd = tensor_even * sin + tensor_odd * cos
@@ -69,3 +69,27 @@ class ALiBiPosEmbed(nn.Module):
         # (batch_size, num_head, token_length, token_length)
         # (num_head, token_length, token_length)
         return tensor - penalty
+
+
+class SinusoidalPosEmbed(nn.Module):
+    def __init__(self, ctx_length: int, embedding_dim: int):
+        super().__init__()
+
+        self.base = 10000
+
+        pos = torch.arange(ctx_length)
+        i = torch.arange(embedding_dim // 2)
+        theta = self.base ** (-2 * i / embedding_dim)
+        angle = torch.outer(pos, theta)
+
+        sin = angle.sin()
+        cos = angle.cos()
+
+        # (ctx_length, embedding_dim)
+        pe = torch.stack((sin, cos), dim=-1).flatten(-2)
+
+        self.register_buffer("pe", pe, persistent=False)
+
+    def forward(self, token_length: int):
+        # (token_length, embedding_dim)
+        return self.pe[:token_length]

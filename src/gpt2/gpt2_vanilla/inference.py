@@ -1,7 +1,7 @@
 import tiktoken
 import torch
 from gpt2.gpt2_vanilla.config import GPT2Config
-from gpt2.gpt2_vanilla.model import GPT2Model
+from gpt2.gpt2_vanilla.model import GPT2Model, GPT2ModelWithSinusoidal
 from gpt2.util.tokenizer import pad_idxs
 
 BATCH_SIZE = 2
@@ -57,6 +57,7 @@ def logits_to_next_token_idx_phase(logits_batches: torch.Tensor) -> torch.Tensor
 if __name__ == "__main__":
     cfg = GPT2Config()
     model = GPT2Model(cfg).to(device, dtype=dtype)
+    model = GPT2ModelWithSinusoidal(cfg).to(device, dtype=dtype)
     model.eval()
 
     tokenizer = tiktoken.get_encoding("gpt2")
