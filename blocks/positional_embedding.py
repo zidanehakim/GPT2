@@ -25,15 +25,16 @@ class RoPEPosEmbed(nn.Module):
         self.register_buffer("sin", angle.sin(), persistent=False)
         self.register_buffer("cos", angle.cos(), persistent=False)
 
-    def forward(self, tensor: torch.Tensor) -> torch.Tensor:
+    def forward(self, tensor: torch.Tensor, pos: int = 0) -> torch.Tensor:
         # (batch_size, token_length, num_head, head_dim)
         tensor_even = tensor[:, :, :, 0::2]
         tensor_odd = tensor[:, :, :, 1::2]
 
         token_length = tensor.shape[1]
 
-        sin = self.sin[:token_length].unsqueeze(1)
-        cos = self.cos[:token_length].unsqueeze(1)
+        # Start rotating from pos, on Decode phase the new token is at pos, not 0
+        sin = self.sin[pos : pos + token_length].unsqueeze(1)
+        cos = self.cos[pos : pos + token_length].unsqueeze(1)
 
         rotated_tensor_even = tensor_even * cos - tensor_odd * sin
         rotated_tensor_odd = tensor_even * sin + tensor_odd * cos
@@ -62,12 +63,15 @@ class ALiBiPosEmbed(nn.Module):
 
         self.register_buffer("penalty", penalty, persistent=False)
 
-    def forward(self, tensor: torch.Tensor) -> torch.Tensor:
-        token_length = tensor.shape[-1]
-        penalty = self.penalty[:, :token_length, :token_length]
+    def forward(self, tensor: torch.Tensor, pos: int = 0) -> torch.Tensor:
+        q_token_length = tensor.shape[-2]
+        k_token_length = tensor.shape[-1]
+        # Query rows start from pos, on Decode phase the new token is at pos, not 0
+        # Key columns always start from 0 since kv cache holds every previous token
+        penalty = self.penalty[:, pos : pos + q_token_length, :k_token_length]
 
-        # (batch_size, num_head, token_length, token_length)
-        # (num_head, token_length, token_length)
+        # (batch_size, num_head, q_token_length, k_token_length)
+        # (num_head, q_token_length, k_token_length)
         return tensor - penalty
 
 
@@ -90,6 +94,7 @@ class SinusoidalPosEmbed(nn.Module):
 
         self.register_buffer("pe", pe, persistent=False)
 
-    def forward(self, token_length: int) -> torch.Tensor:
+    def forward(self, token_length: int, pos: int = 0) -> torch.Tensor:
         # (token_length, embedding_dim)
-        return self.pe[:token_length]
+        # Start from pos, on Decode phase the new token is at pos, not 0
+        return self.pe[pos : pos + token_length]

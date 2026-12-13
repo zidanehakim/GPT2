@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import tiktoken
@@ -11,7 +12,7 @@ DIR = Path(__file__).resolve().parent
 
 cfg = GPT2Config()
 
-BATCH_SIZE = 2
+BATCH_SIZE = 1
 TEMPERATURE = 0.8
 TOP_K = 45
 MAX_TOKENS = 10000
@@ -33,10 +34,6 @@ def histories_to_tensor_phase(
 ) -> torch.Tensor:
     padded_idxs_batches = pad_idxs(idxs_batches=histories, pad_idx=tokenizer.eot_token)
     return torch.tensor(padded_idxs_batches, dtype=torch.long, device=device)
-
-
-def tensor_to_logits_phase(model: GPT2Model, ctx_windows: torch.Tensor) -> torch.Tensor:
-    return model(ctx_windows)
 
 
 def logits_to_next_token_idx_phase(logits_batches: torch.Tensor) -> torch.Tensor:
@@ -65,7 +62,6 @@ def logits_to_next_token_idx_phase(logits_batches: torch.Tensor) -> torch.Tensor
 if __name__ == "__main__":
     cfg = GPT2Config()
     model = GPT2Model(cfg).to(device, dtype=dtype)
-    # model = GPT2ModelWithSinusoidal(cfg).to(device, dtype=dtype)
     state_dict = torch.load(
         DIR / "weights" / "best_model.pt", map_location=device, weights_only=True
     )
@@ -96,11 +92,10 @@ if __name__ == "__main__":
 
             max_response_tokens_count = 0
 
-            print("\nResponse:\n", end="")
+            start = time.time()
+            print("\nResponse:", end="")
             while True:
-                logits_batches = tensor_to_logits_phase(
-                    model=model, ctx_windows=ctx_windows[:, -cfg.ctx_length :]
-                )
+                logits_batches = model(ctx_windows[:, -cfg.ctx_length :])
                 next_token_idx_batches = logits_to_next_token_idx_phase(
                     logits_batches=logits_batches
                 )
@@ -137,6 +132,9 @@ if __name__ == "__main__":
                     )
                     print(my_next_token, end="", flush=True)
 
+                # We track end response idxs so that we know when the response stop (every token before the first eot)
+                # Then we can extend our histories on that range, and pad_idxs function will pad eot token to the left to make token_length equal
+                # This way, all padding always goes to the left whether prompt or response, making histories clean
                 if (
                     all(idx != -1 for idx in end_response_idxs)
                     or max_tokens_count >= MAX_TOKENS
@@ -152,5 +150,7 @@ if __name__ == "__main__":
 
                     print("\n\n")
                     break
+
+            print(f"Time taken: {(time.time()-start):.4f}")
 
     print("\nOut of token, session ended.")

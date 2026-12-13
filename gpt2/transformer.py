@@ -30,10 +30,16 @@ class GPT2Transformer(nn.Module):
         self.feed_forward = FeedForward(cfg.embedding_dim)
         self.dropout_2 = Dropout(cfg.dropout_prob)
 
-    def forward(self, tensor: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        tensor: torch.Tensor,
+        k_cache: torch.Tensor | None = None,
+        v_cache: torch.Tensor | None = None,
+        pos: int = 0,
+    ) -> torch.Tensor:
         x = tensor
         y = self.layer_norm_1(x)
-        y = self.atts(y)
+        y = self.atts(y, k_cache, v_cache, pos)
         y = self.dropout_1(y) + x
 
         x = y

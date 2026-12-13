@@ -5,7 +5,7 @@ import torch
 from torch.utils.data import Dataset
 
 DIR = Path(__file__).resolve().parent
-FOLDERS_PATHS = [DIR / "sherlock_holmes"]
+FOLDERS_PATHS = [DIR / "harry_potter", DIR / "sherlock_holmes"]
 
 
 def load_corpus_tokens(

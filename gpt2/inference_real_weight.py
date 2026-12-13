@@ -31,12 +31,6 @@ def histories_to_tensor_phase(
     return torch.tensor(padded_idxs_batches, dtype=torch.long, device=device)
 
 
-def tensor_to_logits_phase(
-    model: AutoModelForCausalLM, ctx_windows: torch.Tensor
-) -> torch.Tensor:
-    return model(ctx_windows).logits
-
-
 def logits_to_next_token_idx_phase(logits_batches: torch.Tensor) -> torch.Tensor:
     next_token_logits_batches = logits_batches[:, -1, :]
 
@@ -91,9 +85,7 @@ if __name__ == "__main__":
 
             print("\nResponse:\n", end="")
             while True:
-                logits_batches = tensor_to_logits_phase(
-                    model=model, ctx_windows=ctx_windows[:, -cfg.ctx_length :]
-                )
+                logits_batches = model(ctx_windows[:, -cfg.ctx_length :]).logits
                 next_token_idx_batches = logits_to_next_token_idx_phase(
                     logits_batches=logits_batches
                 )
@@ -130,6 +122,9 @@ if __name__ == "__main__":
                     )
                     print(my_next_token, end="", flush=True)
 
+                # We track end response idxs so that we know when the response stop (every token before the first eot)
+                # Then we can extend our histories on that range, and pad_idxs function will pad eot token to the left to make token_length equal
+                # This way, all padding always goes to the left whether prompt or response, making histories clean
                 if (
                     all(idx != -1 for idx in end_response_idxs)
                     or max_tokens_count >= MAX_TOKENS

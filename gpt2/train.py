@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import tiktoken
 import torch
 from torch import nn
@@ -15,14 +16,14 @@ DIR = Path(__file__).resolve().parent
 
 cfg = GPT2Config()
 
-BATCH_SIZE = 2
-LEARNING_RATE = 1e-3
-EPOCHS = 2
+BATCH_SIZE = 1
+LEARNING_RATE = 3e-4
+EPOCHS = 40
 STRIDE = cfg.ctx_length
 
-EVAL_INTERVAL = 5
+EVAL_INTERVAL = 50
 EVAL_ITERS = 10
-PATIENCE = 10
+PATIENCE = 9
 
 TRAIN_RATIO = 0.8
 VAL_RATIO = 0.1
@@ -47,28 +48,53 @@ def evaluate_model(
     count = 0
 
     with torch.inference_mode():
-        if count < EVAL_ITERS:
-            for inputs, targets in dataloader:
-                logits = model(inputs)
-                loss = criterion(
-                    logits.reshape(-1, logits.size(-1)),
-                    targets.reshape(-1),
-                )
-                losses.append(loss)
-                count += 1
+        for inputs, targets in dataloader:
+            if count >= EVAL_ITERS:
+                break
+            logits = model(inputs)
+            loss = criterion(
+                logits.reshape(-1, logits.size(-1)),
+                targets.reshape(-1),
+            )
+            losses.append(loss)
+            count += 1
 
     return losses
+
+
+def plot_val_train_losses(all_val_loss: list[float], all_train_loss: list[float]):
+    # Validation and Train Losses graph
+    train_val_loss_path = DIR / "plots" / "train_val_loss.png"
+    train_val_loss_path.parent.mkdir(parents=True, exist_ok=True)
+    x = range(1, len(all_val_loss) + 1)
+
+    # One plot
+    fig, ax = plt.subplots(figsize=(7.5, 4.2))
+    ax.set_xlim(left=0)
+    ax.set_ylim(bottom=0)
+
+    ax.plot(x, all_train_loss, label="Train Loss", linewidth=2)
+    ax.plot(x, all_val_loss, label="Val Loss", linewidth=2, marker="o")
+
+    ax.set_title("Training vs. Validation Loss")
+    ax.set_xlabel("Step")
+    ax.set_ylabel("Loss")
+    ax.grid(True, alpha=0.3)
+    ax.legend()
+
+    fig.tight_layout()
+    fig.savefig(train_val_loss_path, dpi=150)
+    plt.close(fig)
 
 
 # Static batching
 # Token streaming
 if __name__ == "__main__":
     model = GPT2Model(cfg).to(device, dtype=dtype)
-    state_dict = torch.load(
-        DIR / "weights" / "best_model.pt", map_location=device, weights_only=True
-    )
-    model.load_state_dict(state_dict=state_dict)
-    # model = GPT2ModelWithSinusoidal(cfg).to(device, dtype=dtype)
+    model_path = DIR / "weights" / "best_model.pt"
+    if model_path.exists():
+        state_dict = torch.load(model_path, map_location=device, weights_only=True)
+        model.load_state_dict(state_dict=state_dict)
     tokenizer = tiktoken.get_encoding("gpt2")
     optimizer = AdamW(model.parameters(), lr=LEARNING_RATE)
     criterion = CrossEntropyLoss()
@@ -127,6 +153,9 @@ if __name__ == "__main__":
 
     backprop_count = 0
 
+    all_val_loss = []
+    all_train_loss = []
+
     for epoch in range(EPOCHS):
         if should_stop:
             break
@@ -152,21 +181,29 @@ if __name__ == "__main__":
             print(f"Backprop {backprop_count}")
 
             if backprop_count % EVAL_INTERVAL == 0:
-                losses = evaluate_model(model, val_dataloader, criterion)
-                val_loss = sum(losses) / len(losses)
+                val_losses = evaluate_model(model, val_dataloader, criterion)
+                train_losses = evaluate_model(model, train_dataloader, criterion)
+
+                val_loss = sum(val_losses) / len(val_losses)
+                train_loss = sum(train_losses) / len(train_losses)
+
+                all_val_loss.append(val_loss.detach().cpu().float().item())
+                all_train_loss.append(train_loss.detach().cpu().float().item())
+
                 eval_count = backprop_count // EVAL_INTERVAL
 
                 if val_loss < best_val_loss:
                     best_val_loss = val_loss
                     bad_evals = 0
                     torch.save(model.state_dict(), best_ckpt_path)
+                    plot_val_train_losses(all_val_loss, all_train_loss)
                     print(
-                        f"Eval {eval_count}: val_loss={val_loss:.4f} -> NEW BEST (saved)"
+                        f"Eval {eval_count}: train,loss={train_loss:.4f}, val_loss={val_loss:.4f} -> NEW BEST (saved)"
                     )
                 else:
                     bad_evals += 1
                     print(
-                        f"Eval {eval_count}: val_loss={val_loss:.4f} "
+                        f"Eval {eval_count}: train,loss={train_loss:.4f}, val_loss={val_loss:.4f} "
                         f"(best={best_val_loss:.4f}, no improvement {bad_evals}/{PATIENCE})"
                     )
 
@@ -175,10 +212,11 @@ if __name__ == "__main__":
                         should_stop = True
                         break
 
-    losses = evaluate_model(model, test_dataloader, criterion)
-    loss_avg = sum(losses) / len(losses)
+    test_losses = evaluate_model(model, test_dataloader, criterion)
+    test_loss = sum(test_losses) / len(test_losses)
 
-    print(f"Test Loss: {loss_avg}")
+    print(f"Test Loss: {test_loss}")
 
     if not should_stop:
         torch.save(model.state_dict(), DIR / "weights" / "best_model.pt")
+        plot_val_train_losses(all_val_loss, all_train_loss)
